@@ -4,6 +4,7 @@ const TITLE_ID = "1183DB";
 const AUTH_HMAC_SECRET = "726c5d125d324b793eb0915378bf432389146c5cc1ef8af0aadfb38c03592d46";
 const PLAYFAB_SECRET_KEY = "E51RUZOO17QAJHFRMCIX6OYFDTI3OFNNCU9F5N4NCQ1RBDHNE3";
 
+// Discord Webhook Configuration
 const DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/1584487025074249831/FI77EUfT0lYcp36R5zskLeWt4Q-nY-oxNByxStBesYnol4ttF5P6hGt3QokHDU5HuQiA";
 const ENABLE_DISCORD_LOGGING = true;
 
@@ -11,6 +12,7 @@ const MAX_CUSTOM_ID_LENGTH = 128;
 const MAX_GAME_VERSION_LENGTH = 64;
 const REQUEST_TIMEOUT = 10000;
 
+// Whitelist for bypassing Frida checks (Player IDs)
 const FRIDA_WHITELIST = new Set([
     // Add whitelisted PlayFab IDs here
 ]);
@@ -71,12 +73,12 @@ async function sendDiscordWebhook(title, description, fields = [], color = null)
 // Discord notifications
 async function notifyAuthSuccess(playerId, customId, gameVersion, isNewAccount, whitelisted) {
     const fields = [
-        { name: "PlayFab ID", value: `\`${playerId}\``, inline: true },
-        { name: "Device ID", value: `\`${customId.substring(0, 20)}...\``, inline: true },
-        { name: "Game Version", value: `\`${gameVersion}\``, inline: true },
-        { name: "New Account", value: isNewAccount ? "✅ Yes" : "❌ No", inline: true },
-        { name: "Whitelisted", value: whitelisted ? "✅ Yes" : "❌ No", inline: true },
-        { name: "Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
+        { name: "🆔 PlayFab ID", value: `\`${playerId}\``, inline: true },
+        { name: "📱 Device ID", value: `\`${customId.substring(0, 20)}...\``, inline: true },
+        { name: "🎮 Game Version", value: `\`${gameVersion}\``, inline: true },
+        { name: "🆕 New Account", value: isNewAccount ? "✅ Yes" : "❌ No", inline: true },
+        { name: "⭐ Whitelisted", value: whitelisted ? "✅ Yes" : "❌ No", inline: true },
+        { name: "⏰ Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
     ];
 
     await sendDiscordWebhook(
@@ -89,20 +91,20 @@ async function notifyAuthSuccess(playerId, customId, gameVersion, isNewAccount, 
 
 async function notifyAuthFailure(reason, playerId = null, customId = null) {
     const fields = [
-        { name: "Reason", value: `\`${reason}\``, inline: false }
+        { name: "❌ Reason", value: `\`${reason}\``, inline: false }
     ];
 
     if (playerId) {
-        fields.push({ name: "PlayFab ID", value: `\`${playerId}\``, inline: true });
+        fields.push({ name: "🆔 PlayFab ID", value: `\`${playerId}\``, inline: true });
     }
     if (customId) {
-        fields.push({ name: "Device ID", value: `\`${customId}\``, inline: true });
+        fields.push({ name: "📱 Device ID", value: `\`${customId}\``, inline: true });
     }
 
-    fields.push({ name: "Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: false });
+    fields.push({ name: "⏰ Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: false });
 
     await sendDiscordWebhook(
-        "Authentication Failed",
+        "⚠️ Authentication Failed",
         "An authentication attempt has failed.",
         fields,
         0xe74c3c
@@ -111,15 +113,15 @@ async function notifyAuthFailure(reason, playerId = null, customId = null) {
 
 async function notifyBan(playerId, customId, reason, expiration) {
     const fields = [
-        { name: "PlayFab ID", value: `\`${playerId || 'N/A'}\``, inline: true },
-        { name: "Device ID", value: `\`${customId || 'N/A'}\``, inline: true },
-        { name: "Reason", value: `\`${reason}\``, inline: false },
-        { name: "Expiration", value: expiration ? `\`${expiration}\`` : "🔒 Permanent", inline: true },
-        { name: "Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
+        { name: "🆔 PlayFab ID", value: `\`${playerId || 'N/A'}\``, inline: true },
+        { name: "📱 Device ID", value: `\`${customId || 'N/A'}\``, inline: true },
+        { name: "📝 Reason", value: `\`${reason}\``, inline: false },
+        { name: "⏳ Expiration", value: expiration ? `\`${expiration}\`` : "🔒 Permanent", inline: true },
+        { name: "⏰ Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
     ];
 
     await sendDiscordWebhook(
-        "Banned Player Attempt",
+        "🚫 Banned Player Attempt",
         "A banned player tried to authenticate.",
         fields,
         0x992d22
@@ -203,7 +205,7 @@ function isWhitelisted(playerId) {
 }
 
 // MOTD Configuration
-const MOTD_TEXT = "<color=cyan>WELCOME BACK TO PEBBLE TAGGERS.</color>\n<color=yellow>ORIGINALLY RELEASED IN 2024. NOW MAKING ITS RETURN.</color>\n<color=orange>OWNERS: IRES & BRY.</color>\n<color=blue>DEVELOPMENT CREDITS: IRES, RIZUE & SAGE.</color>"
+const MOTD_TEXT = "<color=blue>WELCOME TO ORIGINAL TAG BASEMENT!</color>";
 
 // Cache for PlayFab catalog (refreshes every 5 minutes)
 let catalogCache = {
@@ -280,6 +282,55 @@ module.exports = async (req, res) => {
             return res.status(500).json({ 
                 error: 'Failed to fetch cosmetics catalog',
                 cosmetics: []
+            });
+        }
+    }
+
+    // Handle bad name check requests
+    if (req.url === '/api/CheckForBadName' || req.url?.startsWith('/api/CheckForBadName')) {
+        if (req.method !== 'POST') {
+            return res.status(405).json({ error: 'Method not allowed' });
+        }
+
+        try {
+            const functionResult = req.body?.FunctionResult;
+            if (!functionResult || !functionResult.name) {
+                return res.status(400).json({ error: 'Invalid request: name required' });
+            }
+
+            const name = functionResult.name.toUpperCase();
+            
+            const bannedNames = [
+                "KKK", "PENIS", "NIGG", "NEG", "NIGA", "MONKEYSLAVE", "SLAVE", "FAG",
+                "NAGGI", "TRANNY", "QUEER", "KYS", "DICK", "PUSSY", "VAGINA", "BIGBLACKCOCK",
+                "DILDO", "HITLER", "KKX", "XKK", "NIGA", "NIGE", "NIG", "NI6", "PORN",
+                "JEW", "JAXX", "TTTPIG", "SEX", "COCK", "CUM", "FUCK", "PENIS", "DICK",
+                "ELLIOT", "JMAN", "K9", "NIGGA", "TTTPIG", "NICKER", "NICKA",
+                "REEL", "NII", "@here", "!", " ", "JMAN", "PPPTIG", "CLEANINGBOT", "JANITOR", "K9",
+                "H4PKY", "MOSA", "NIGGER", "NIGGA", "IHATENIGGERS", "@everyone", "TTT", "FATE"
+            ];
+
+            const isBadName = bannedNames.includes(name);
+            
+            log(isBadName ? 'WARN' : 'INFO', 'Name check', null, null, { 
+                requestId, 
+                name: name,
+                result: isBadName ? 'REJECTED' : 'APPROVED'
+            });
+
+            // Return 2 for bad name, 0 for good name (matching Python logic)
+            return res.status(200).json({ 
+                result: isBadName ? 2 : 0 
+            });
+
+        } catch (error) {
+            log('ERROR', 'Error checking name', null, null, { 
+                requestId,
+                error: error.message
+            });
+            return res.status(500).json({ 
+                error: 'Failed to check name',
+                result: 0 // Default to allowing the name on error
             });
         }
     }
@@ -389,6 +440,8 @@ module.exports = async (req, res) => {
             { PlayFabId: playFabId },
             PLAYFAB_SECRET_KEY
         );
+
+        // If ban check fails, skip it and continue (don't block user)
         if (banCheck.ok && banCheck.data && banCheck.data.data) {
             const banData = banCheck.data.data;
             const activeBan = getActiveBan(banData?.BanData);
@@ -402,6 +455,7 @@ module.exports = async (req, res) => {
                 return sendBan(res, activeBan.Reason || 'Violation of Terms of Service', activeBan.Expires || '', playFabId, CustomId);
             }
         } else {
+            // Ban check failed, log it but don't block the user
             log('WARN', 'Ban check failed but allowing auth', playFabId, CustomId, { requestId });
         }
 
@@ -414,6 +468,8 @@ module.exports = async (req, res) => {
             entityId: data.EntityToken.Entity.Id,
             newAccount: data.NewlyCreated || false
         });
+
+        // Send Discord success notification
         await notifyAuthSuccess(
             playFabId,
             CustomId,
