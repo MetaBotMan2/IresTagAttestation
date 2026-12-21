@@ -129,11 +129,11 @@ async function notifyBan(playerId, customId, reason, expiration) {
 }
 
 function verifyHmac(customId, signature) {
-    if (typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)) {
-        return false;
+    if (typeof signature !== 'string' || !/^[a-f0-9]{128}$/i.test(signature)) {
+        return false; // SHA-512 produces 128 hex characters
     }
     const expected = crypto
-        .createHmac('sha256', AUTH_HMAC_SECRET)
+        .createHmac('sha512', AUTH_HMAC_SECRET) // Changed to sha512
         .update(customId)
         .digest();
     const received = Buffer.from(signature, 'hex');
@@ -162,16 +162,16 @@ function sendBan(res, reason, expiration, playerId = null, customId = null) {
 }
 
 function getActiveBan(bans) {
-    if (!Array.isArray(bans)) {
+    if (!Array.isArray(bans) || bans.length === 0) {
         return null;
     }
     const now = Date.now();
     return bans.find(ban => {
-        if (!ban.Active) {
+        if (!ban || !ban.Active) {
             return false;
         }
         if (!ban.Expires) {
-            return true;
+            return true; // Permanent ban
         }
         const expiration = Date.parse(ban.Expires);
         return !Number.isNaN(expiration) && expiration > now;
@@ -317,21 +317,22 @@ module.exports = async (req, res) => {
             PLAYFAB_SECRET_KEY
         );
 
-        if (!banCheck.ok) {
-            log('ERROR', 'Ban check failed', playFabId, CustomId, { requestId });
-            return res.status(503).json({ error: 'Unable to verify account status' });
-        }
+        // If ban check fails, skip it and continue (don't block user)
+        if (banCheck.ok && banCheck.data && banCheck.data.data) {
+            const banData = banCheck.data.data;
+            const activeBan = getActiveBan(banData?.BanData);
 
-        const banData = banCheck.data.data;
-        const activeBan = getActiveBan(banData?.BanData);
-
-        if (activeBan) {
-            log('WARN', 'Active ban found', playFabId, CustomId, {
-                requestId,
-                banReason: activeBan.Reason,
-                banExpires: activeBan.Expires
-            });
-            return sendBan(res, activeBan.Reason || 'Unknown', activeBan.Expires || '', playFabId, CustomId);
+            if (activeBan) {
+                log('WARN', 'Active ban found', playFabId, CustomId, {
+                    requestId,
+                    banReason: activeBan.Reason,
+                    banExpires: activeBan.Expires
+                });
+                return sendBan(res, activeBan.Reason || 'Violation of Terms of Service', activeBan.Expires || '', playFabId, CustomId);
+            }
+        } else {
+            // Ban check failed, log it but don't block the user
+            log('WARN', 'Ban check failed but allowing auth', playFabId, CustomId, { requestId });
         }
 
         const whitelisted = isWhitelisted(playFabId);
