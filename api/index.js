@@ -4,7 +4,6 @@ const TITLE_ID = "1183DB";
 const AUTH_HMAC_SECRET = "726c5d125d324b793eb0915378bf432389146c5cc1ef8af0aadfb38c03592d46";
 const PLAYFAB_SECRET_KEY = "E51RUZOO17QAJHFRMCIX6OYFDTI3OFNNCU9F5N4NCQ1RBDHNE3";
 
-// Discord Webhook Configuration
 const DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/1584487025074249831/FI77EUfT0lYcp36R5zskLeWt4Q-nY-oxNByxStBesYnol4ttF5P6hGt3QokHDU5HuQiA";
 const ENABLE_DISCORD_LOGGING = true;
 
@@ -12,7 +11,6 @@ const MAX_CUSTOM_ID_LENGTH = 128;
 const MAX_GAME_VERSION_LENGTH = 64;
 const REQUEST_TIMEOUT = 10000;
 
-// Whitelist for bypassing Frida checks (Player IDs)
 const FRIDA_WHITELIST = new Set([
     // Add whitelisted PlayFab IDs here
 ]);
@@ -73,12 +71,12 @@ async function sendDiscordWebhook(title, description, fields = [], color = null)
 // Discord notifications
 async function notifyAuthSuccess(playerId, customId, gameVersion, isNewAccount, whitelisted) {
     const fields = [
-        { name: "🆔 PlayFab ID", value: `\`${playerId}\``, inline: true },
-        { name: "📱 Device ID", value: `\`${customId.substring(0, 20)}...\``, inline: true },
-        { name: "🎮 Game Version", value: `\`${gameVersion}\``, inline: true },
-        { name: "🆕 New Account", value: isNewAccount ? "✅ Yes" : "❌ No", inline: true },
-        { name: "⭐ Whitelisted", value: whitelisted ? "✅ Yes" : "❌ No", inline: true },
-        { name: "⏰ Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
+        { name: "PlayFab ID", value: `\`${playerId}\``, inline: true },
+        { name: "Device ID", value: `\`${customId.substring(0, 20)}...\``, inline: true },
+        { name: "Game Version", value: `\`${gameVersion}\``, inline: true },
+        { name: "New Account", value: isNewAccount ? "✅ Yes" : "❌ No", inline: true },
+        { name: "Whitelisted", value: whitelisted ? "✅ Yes" : "❌ No", inline: true },
+        { name: "Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
     ];
 
     await sendDiscordWebhook(
@@ -91,20 +89,20 @@ async function notifyAuthSuccess(playerId, customId, gameVersion, isNewAccount, 
 
 async function notifyAuthFailure(reason, playerId = null, customId = null) {
     const fields = [
-        { name: "❌ Reason", value: `\`${reason}\``, inline: false }
+        { name: "Reason", value: `\`${reason}\``, inline: false }
     ];
 
     if (playerId) {
-        fields.push({ name: "🆔 PlayFab ID", value: `\`${playerId}\``, inline: true });
+        fields.push({ name: "PlayFab ID", value: `\`${playerId}\``, inline: true });
     }
     if (customId) {
-        fields.push({ name: "📱 Device ID", value: `\`${customId}\``, inline: true });
+        fields.push({ name: "Device ID", value: `\`${customId}\``, inline: true });
     }
 
-    fields.push({ name: "⏰ Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: false });
+    fields.push({ name: "Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: false });
 
     await sendDiscordWebhook(
-        "⚠️ Authentication Failed",
+        "Authentication Failed",
         "An authentication attempt has failed.",
         fields,
         0xe74c3c
@@ -113,15 +111,15 @@ async function notifyAuthFailure(reason, playerId = null, customId = null) {
 
 async function notifyBan(playerId, customId, reason, expiration) {
     const fields = [
-        { name: "🆔 PlayFab ID", value: `\`${playerId || 'N/A'}\``, inline: true },
-        { name: "📱 Device ID", value: `\`${customId || 'N/A'}\``, inline: true },
-        { name: "📝 Reason", value: `\`${reason}\``, inline: false },
-        { name: "⏳ Expiration", value: expiration ? `\`${expiration}\`` : "🔒 Permanent", inline: true },
-        { name: "⏰ Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
+        { name: "PlayFab ID", value: `\`${playerId || 'N/A'}\``, inline: true },
+        { name: "Device ID", value: `\`${customId || 'N/A'}\``, inline: true },
+        { name: "Reason", value: `\`${reason}\``, inline: false },
+        { name: "Expiration", value: expiration ? `\`${expiration}\`` : "🔒 Permanent", inline: true },
+        { name: "Time", value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
     ];
 
     await sendDiscordWebhook(
-        "🚫 Banned Player Attempt",
+        "Banned Player Attempt",
         "A banned player tried to authenticate.",
         fields,
         0x992d22
@@ -204,12 +202,87 @@ function isWhitelisted(playerId) {
     return FRIDA_WHITELIST.has(playerId);
 }
 
+// MOTD Configuration
+const MOTD_TEXT = "<color=cyan>WELCOME BACK TO PEBBLE TAGGERS.</color>\n<color=yellow>ORIGINALLY RELEASED IN 2024. NOW MAKING ITS RETURN.</color>\n<color=orange>OWNERS: IRES & BRY.</color>\n<color=blue>DEVELOPMENT CREDITS: IRES, RIZUE & SAGE.</color>"
+
+// Cache for PlayFab catalog (refreshes every 5 minutes)
+let catalogCache = {
+    items: [],
+    lastFetch: 0,
+    cacheDuration: 5 * 60 * 1000 // 5 minutes
+};
+
+// Fetch catalog from PlayFab
+async function fetchPlayFabCatalog() {
+    const now = Date.now();
+    
+    // Return cached data if still valid
+    if (catalogCache.items.length > 0 && (now - catalogCache.lastFetch) < catalogCache.cacheDuration) {
+        return catalogCache.items;
+    }
+    
+    try {
+        const response = await playfabRequest(
+            'Server/GetCatalogItems',
+            {
+                CatalogVersion: 'IAP' // Gorilla Tag uses 'IAP' catalog version
+            },
+            PLAYFAB_SECRET_KEY
+        );
+        
+        if (response.ok && response.data && response.data.data) {
+            const catalog = response.data.data.Catalog || [];
+            const itemIds = catalog.map(item => item.ItemId);
+            
+            catalogCache.items = itemIds;
+            catalogCache.lastFetch = now;
+            
+            console.log(`Fetched ${itemIds.length} items from PlayFab catalog`);
+            return itemIds;
+        } else {
+            console.error('Failed to fetch PlayFab catalog:', response.data);
+            return catalogCache.items; // Return old cache if available
+        }
+    } catch (error) {
+        console.error('Error fetching PlayFab catalog:', error.message);
+        return catalogCache.items; // Return old cache if available
+    }
+}
+
 module.exports = async (req, res) => {
     const requestId = crypto.randomBytes(8).toString('hex');
     
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Request-Id', requestId);
+
+    // Handle MOTD requests
+    if (req.url === '/api/motd' || req.url?.startsWith('/api/motd')) {
+        log('INFO', 'MOTD request received', null, null, { requestId });
+        return res.status(200).json({ motd: MOTD_TEXT });
+    }
+
+    // Handle cosmetics list requests
+    if (req.url === '/api/cosmetics' || req.url?.startsWith('/api/cosmetics')) {
+        log('INFO', 'Cosmetics list request received', null, null, { requestId });
+        
+        try {
+            const cosmetics = await fetchPlayFabCatalog();
+            
+            return res.status(200).json({ 
+                cosmetics: cosmetics,
+                count: cosmetics.length,
+                message: "Cosmetics list from PlayFab catalog",
+                cached: (Date.now() - catalogCache.lastFetch) < catalogCache.cacheDuration
+            });
+        } catch (error) {
+            console.error('Error in cosmetics endpoint:', error.message);
+            return res.status(500).json({ 
+                error: 'Failed to fetch cosmetics catalog',
+                cosmetics: []
+            });
+        }
+    }
 
     log('INFO', 'Authentication request received', null, null, { 
         requestId,
@@ -316,8 +389,6 @@ module.exports = async (req, res) => {
             { PlayFabId: playFabId },
             PLAYFAB_SECRET_KEY
         );
-
-        // If ban check fails, skip it and continue (don't block user)
         if (banCheck.ok && banCheck.data && banCheck.data.data) {
             const banData = banCheck.data.data;
             const activeBan = getActiveBan(banData?.BanData);
@@ -331,7 +402,6 @@ module.exports = async (req, res) => {
                 return sendBan(res, activeBan.Reason || 'Violation of Terms of Service', activeBan.Expires || '', playFabId, CustomId);
             }
         } else {
-            // Ban check failed, log it but don't block the user
             log('WARN', 'Ban check failed but allowing auth', playFabId, CustomId, { requestId });
         }
 
@@ -344,8 +414,6 @@ module.exports = async (req, res) => {
             entityId: data.EntityToken.Entity.Id,
             newAccount: data.NewlyCreated || false
         });
-
-        // Send Discord success notification
         await notifyAuthSuccess(
             playFabId,
             CustomId,
