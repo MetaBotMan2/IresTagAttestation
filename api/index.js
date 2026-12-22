@@ -18,7 +18,7 @@ const REQUEST_TIMEOUT = 10000;
 
 // Whitelist for bypassing Frida checks (Player IDs)
 const FRIDA_WHITELIST = new Set([
-    // Add whitelisted PlayFab IDs here
+   "5E0DF4B808E5A267"
 ]);
 
 // Whitelist for bypassing HMAC verification (Custom IDs / Device IDs)
