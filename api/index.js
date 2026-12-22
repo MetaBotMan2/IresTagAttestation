@@ -4,8 +4,12 @@ const TITLE_ID = "1183DB";
 const AUTH_HMAC_SECRET = "726c5d125d324b793eb0915378bf432389146c5cc1ef8af0aadfb38c03592d46";
 const PLAYFAB_SECRET_KEY = "E51RUZOO17QAJHFRMCIX6OYFDTI3OFNNCU9F5N4NCQ1RBDHNE3";
 
+// Game version configuration
+const REQUIRED_GAME_VERSION = "1.0.0"; // Set your required game version here
+const ALLOW_OLDER_VERSIONS = false; // Set to true to allow older versions
+
 // Discord Webhook Configuration
-const DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/1584487025074249831/FI77EUfT0lYcp36R5zskLeWt4Q-nY-oxNByxStBesYnol4ttF5P6hGt3QokHDU5HuQiA";
+const DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/1584743655997182096/6-lz10oC6N9swh1Zw3ZBpd8NjgQDcLTixM5p4PTQ2hHCiyv_ESggTqguALoaxwvkUiTY";
 const ENABLE_DISCORD_LOGGING = true;
 
 const MAX_CUSTOM_ID_LENGTH = 128;
@@ -15,6 +19,12 @@ const REQUEST_TIMEOUT = 10000;
 // Whitelist for bypassing Frida checks (Player IDs)
 const FRIDA_WHITELIST = new Set([
     // Add whitelisted PlayFab IDs here
+]);
+
+// Whitelist for bypassing HMAC verification (Custom IDs / Device IDs)
+const HMAC_WHITELIST = new Set([
+    // Add whitelisted Custom IDs here (device IDs)
+    // Example: "abc123def456"
 ]);
 
 // Logging helper
@@ -139,6 +149,51 @@ function verifyHmac(customId, signature) {
     const received = Buffer.from(signature, 'hex');
     return received.length === expected.length &&
         crypto.timingSafeEqual(expected, received);
+}
+
+function isWhitelistedForHmac(customId) {
+    return HMAC_WHITELIST.has(customId);
+}
+
+function compareVersions(v1, v2) {
+    const parts1 = v1.split('.').map(Number);
+    const parts2 = v2.split('.').map(Number);
+    
+    for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
+        const part1 = parts1[i] || 0;
+        const part2 = parts2[i] || 0;
+        
+        if (part1 > part2) return 1;
+        if (part1 < part2) return -1;
+    }
+    
+    return 0;
+}
+
+function checkGameVersion(gameVersion) {
+    if (!gameVersion || typeof gameVersion !== 'string') {
+        return { valid: false, reason: 'Invalid game version format' };
+    }
+    
+    const comparison = compareVersions(gameVersion, REQUIRED_GAME_VERSION);
+    
+    if (comparison === 0) {
+        return { valid: true, reason: 'Version matches' };
+    }
+    
+    if (comparison < 0) {
+        // Client version is older
+        if (ALLOW_OLDER_VERSIONS) {
+            return { valid: true, reason: 'Older version allowed' };
+        }
+        return { 
+            valid: false, 
+            reason: `Version too old. Required: ${REQUIRED_GAME_VERSION}, Got: ${gameVersion}` 
+        };
+    }
+    
+    // Client version is newer (always allow)
+    return { valid: true, reason: 'Newer version' };
 }
 
 function isValidCustomId(value) {
@@ -385,13 +440,44 @@ module.exports = async (req, res) => {
             return res.status(403).json({ error: 'Invalid application' });
         }
 
-        if (!verifyHmac(CustomId, Heh)) {
+        // Check game version
+        const versionCheck = checkGameVersion(GameVersion);
+        if (!versionCheck.valid) {
+            log('WARN', 'Game version check failed', null, CustomId, { 
+                requestId, 
+                gameVersion: GameVersion,
+                required: REQUIRED_GAME_VERSION,
+                reason: versionCheck.reason
+            });
+            await notifyAuthFailure(`Version Mismatch: ${versionCheck.reason}`, null, CustomId);
+            return res.status(403).json({ 
+                error: 'Game version not supported',
+                message: versionCheck.reason,
+                requiredVersion: REQUIRED_GAME_VERSION,
+                yourVersion: GameVersion
+            });
+        }
+
+        log('INFO', 'Game version check passed', null, CustomId, { 
+            requestId, 
+            gameVersion: GameVersion,
+            reason: versionCheck.reason
+        });
+
+        // Check if whitelisted for HMAC bypass
+        const isHmacWhitelisted = isWhitelistedForHmac(CustomId);
+        
+        if (!isHmacWhitelisted && !verifyHmac(CustomId, Heh)) {
             log('WARN', 'HMAC verification failed', null, CustomId, { requestId });
             await notifyAuthFailure('HMAC Verification Failed', null, CustomId);
             return res.status(403).json({ error: 'Authentication signature rejected' });
         }
 
-        log('INFO', 'HMAC verified successfully', null, CustomId, { requestId });
+        if (isHmacWhitelisted) {
+            log('INFO', 'HMAC verification bypassed (whitelisted)', null, CustomId, { requestId });
+        } else {
+            log('INFO', 'HMAC verified successfully', null, CustomId, { requestId });
+        }
 
         const login = await playfabRequest(
             'Client/LoginWithCustomID',
@@ -460,11 +546,13 @@ module.exports = async (req, res) => {
         }
 
         const whitelisted = isWhitelisted(playFabId);
+        const hmacWhitelisted = isHmacWhitelisted;
         
         log('INFO', 'Authentication completed successfully', playFabId, CustomId, {
             requestId,
             gameVersion: GameVersion,
             whitelisted,
+            hmacWhitelisted,
             entityId: data.EntityToken.Entity.Id,
             newAccount: data.NewlyCreated || false
         });
@@ -485,7 +573,8 @@ module.exports = async (req, res) => {
             EntityType: data.EntityToken.Entity.Type,
             EntityToken: data.EntityToken.EntityToken,
             GameVersion,
-            FridaWhitelisted: whitelisted
+            FridaWhitelisted: whitelisted,
+            HmacWhitelisted: hmacWhitelisted
         });
 
     } catch (error) {
